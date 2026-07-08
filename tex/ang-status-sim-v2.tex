@@ -1,0 +1,123 @@
+\documentclass[a4paper,11pt]{article}
+
+\usepackage[pdftex]{hyperref}
+\usepackage{setspace} 
+\usepackage{natbib} 
+\bibpunct[: ]{(}{)}{,}{a}{,}{,} 
+\usepackage[margin=1in]{geometry}
+\usepackage{multicol}
+
+\hypersetup {
+	pdfauthor={Omar Lizardo}, 
+	pdfpagemode = UseNone, 
+	pdfstartview=FitH, 
+	linkbordercolor = .7 .7 .8,
+	citebordercolor = .7 .7 .8,
+	}
+
+\begin{document}
+
+
+\title{Explaining the status-anger link:  A Computational model\footnote{ Direct Correspondence to Omar Lizardo, Department of Sociology, University of Notre Dame, Notre Dame, IN, 46556. Tel: (574) 631-1855. Email: \href{olizardo@nd.edu}{olizardo@nd.edu}} }
+
+\author{Omar Lizardo\thanks{Reserved for acknowledgments.}
+\\\textit{University of Notre Dame}}
+
+\date{\today}
+\maketitle
+
+\begin{multicols}{2}
+%\doublespacing
+\section{Introduction}
+In a recent paper Collett and Lizardo \citeyearpar{collett_lizardo09} have shown that the relative likelihood of experiencing anger follows a curvilinear pattern in occupational status, with persons at both ends of the status distribution being \emph{more} likely to report frequent anger-producing experiences than those persons in the middle of the distribution.  In this paper I build on and develop more explicitly the theoretical suggestions developed by Collett and Lizardo \citeyearpar{collett_lizardo09} and propose a computational model that reproduces and accounts for the empirical pattern. 
+
+The simulations demonstrate that joining one simple and well-supported assumption regarding the relationship between status and the number of network contacts to elementary interaction mechanisms taken from the small-groups literature on cross-status interaction and the social-psychological literature connecting status and emotion is enough to reproduce the U-shaped relationship between status and anger. 
+
+More specifically, I argue that integrating one of the fundamental findings from network theories of social capital---that high status persons have a larger volume of social contacts than low status persons---with a process model of anger-experience in which cross-status interactions are more likely to result in anger for the higher status participant in the interaction, reproduces the U-shaped empirical pattern linking status and anger.  
+
+More importantly, the simulations show that when status and the relative likelihood of having a lot of friends are \emph{independent} from one another the U-shaped pattern is not produced, and instead the experience of anger declines exponentially (but monotonically) with status.  This suggests that it is precisely the relative likelihood of higher status persons to be better connected, which increases their relative likelihood of experience cross-status encounters, and which produces the U-shaped distribution of anger-experience \citep{collett_lizardo09}.
+
+In the next section of the paper I describe the simulation procedure and the empirical literature that demonstrates the empirical support for the assumptions incorporated in the model.  The following section describes the simulation results and compares both the models assumptions and results to those that can be observed in real survey data.  I close with a brief discussion and conclusion.
+
+\section{Building the Simulation}
+\subsection{Status}
+To make the results of the simulation comparable with extant empirical data, I conceptualize status as the actor's standing on a unidimensional hierarchy, akin to ``occupational status'' or prestige.\footnote{I opt for the unidimensional characterization for ease of computation, exposition and comparability purposes.  My aim is not to imply that status is not a multidimensional concept or that status is not necessarily better conceptualized in discrete rather than continuous terms.} I assign each actor a \emph{status-score} which is a random number taken from the standard uniform distribution (meaning that the score is bounded between zero and one):
+
+\begin{equation}
+	S_{i}=U(0,1)
+	\label{eq1}
+\end{equation}
+
+Low scores indicate low status and high scores indicate high status.
+
+\subsection{Micro-processes generating the experience of anger}
+\subsubsection{Network conceptualization of the local social structure}
+The model aims to simulate the anger experiences of artificial actors embedded in a social network. As is customary, the social network is conceptualized as a set of nodes joined by a set of edges. These are represented in the matrix $A$, where $a_{ij}=1$ if there is an edge joining actor $i$ to actor $j$ and $a_{ij}=0$ otherwise.  
+
+\subsubsection{Interaction process: Emotional domination}
+In each simulation round ($r$), I select two actors at random.  If the actors are joined by an edge in the network then they interact.  Following the proposal developed in \citet{collett_lizardo09} and various research streams in the sociology of emotions that they refer to as the \emph{emotional domination} hypothesis, the probability ($P^{A}$) that a given actor $i$ will experience anger in a dyadic interpersonal interaction involving actor $j$ is a increasing (logistic) function of the (signed) difference between  her status score ($S_{i}$) and the status score of her interaction partner ($S_{j}$):
+
+\begin{equation}
+	P^{A}_{i}=\frac{\delta d_{ij}}{1+e^{\delta d_{ij}}}
+	\label{eq2a}
+\end{equation}
+
+\begin{equation}
+	d_{ij}=S_{i}-S_{j}
+	\label{eq2b}
+\end{equation}
+
+Where $\delta$ is a tuning parameter that governs the strength of the status-difference effect, $S_{i}$ is the status score of the $i^{th}$ actor and $S_{j}$ is the status score of the $j^{th}$ actor.  This equation simply says that in a cross-status interaction, the higher-status persons is more likely to experience anger.  This is a proposition for which there exists substantial amounts of empirical support \citep[e.g][]{collins90, collins04, kemper_collins90, sloan04, collett_lizardo09, ridgeway_johnson90}
+
+\subsubsection{Status and emotion:  The compatibility hypothesis}
+If the two actors selected are \emph{not} joined by a link in the network, they may still experience anger.  This is consistent with the finding that actors report being angry in non-interpersonal interactions, and thus anger experience may occur outside of the person to person context.  Following the extant literature on anger and status, in particular what \citet{collett_lizardo09} refer to as the \emph{compatibility} position \citep[e.g.][]{lovaglia_houser96}, I assume that the probability that a given actor will experience anger outside of an interpersonal encounter is a decreasing logistic function of their assigned status. 
+
+\begin{equation}
+	P^{A}_{i}=\frac{-\phi S_{i}}{1+e^{-\phi S_{i}}}
+	\label{eq3}
+\end{equation}
+
+Where $\phi$ is the tuning parameter that determines the strength of the effect of low status on negative emotional experience.  Equation~\ref{eq3} simply says that, typically, low status persons experience negative emotions such as anger, while high-status persons are relatively less likely to experience negative emotions, unless induced to do so by the specific qualities of cross-status interactions as given by equation~\ref{eq2a}.  This proposition, connecting the occupancy of specific role-identities endowed with a particular meaning-signature and the likelihood of experience certain emotions compatible with the meanings of those identities has been empirically supported in affect control theory \citep{smithlovin90}, experimental research on small groups \citep{lovaglia_houser96} and has been found to supported by reports of emotional experience obtained in large-scale survey data \citep{collett_lizardo09}.
+
+\subsection{Building the network}
+\subsubsection{Determining the number of neighbors for each actor}
+In what follows the key comparison will be between a condition in which status is associated with the number of neighbors that a given actor has in the interaction network with a condition in which status and personal network size are independent.  To build the interaction network, I proceed in two steps.  First, for each actor $i$, we generate the number of neighbors ($k_{i}$) in the interaction network as a random draw from a Poisson distribution, with mean $\theta$.  Second, we build an adjacency matrix that is consistent with the given degree-distribution obtained in the first step.
+
+\emph{Status-correlation condition.-} For the condition in which there is a positive correlation between status and the expected number of neighbors in the network, $\theta$ last is then given by:
+
+\begin{equation}
+	\theta=\gamma S_{i}
+	\label{eq4}
+\end{equation}
+
+This equations says that the expected number of connections in the network is a positive function of status as tuned by the $\gamma$ parameter. This equation summarizes the well-supported proposition in network theories of social capital, connecting status to the volume and diversity of social contacts \citep[e.g.][]{lin99,lin00,lin01a,lizardo06a}. 
+
+\emph{Status-independence condition.-}  In the condition in which status is independent from the number of connections in the network, $\theta$ is given by:
+
+\begin{equation}
+	\theta=\beta X_{i}
+	\label{eq5a}
+\label{eq}
+\end{equation}
+
+\begin{equation}
+	X_{i}=U(0,1)
+	\label{eq5b}
+\end{equation}
+
+
+Where $X_{i}$ is a draw from the standard uniform random distribution, and $\beta$ is a parameter that allows us to manipulate the expected mean degree of the resulting network.  Naturally $X_{i}$ are independent $S_{i}$ draws from the same standard uniform random distribution.
+
+\subsubsection{Generating a network from the given degree-sequence}
+In both the status-correlation and the status-independent condition, the above procedure results in the generation of a \emph{degree sequence.} From this degree sequence I then proceed to build one of the possible adjacency matrices that displays this sequence. This is a well-known problem in computer science and combinatorics for which there exists a simple and easy to implement algorithm that will produce an adjacency matrix given a degree sequence. This is the so-called ``transformation'' method.  
+
+This method requires that we attach a number of ``spokes'' to each node, and then choose two spokes at random.  If the two spokes belong to the different nodes, then an edge is create between the nodes, and the spokes are discarded.  Otherwise the algorithm continues to search for an appropriate spoke pair until there are none left to be joined together.  The transformation method has been shown to yield a graph that is in fact a sample from the Markov distribution of all graphs with the given degree sequence.\footnote{This procedure suffers from some inefficiencies: there is no guarantee that the resulting network will exactly replicate the input degree sequence due to the lingering possibility of multiple links between the same two nodes or reflexive loops. It has been shown however, that the bias introduced by these inefficiencies is minimal.}  
+
+I use the transformation method to create a candidate network from the given degree sequence produced by applying equations ~\ref{eq4}, ~\ref{eq5a}, and ~\ref{eq5b}.  This yields a social structure consistent with the data-generating process for the personal network presumed in each condition (status-dependent or status independent).  We then implement the micro-interactional model for the generation of anger shown in equations ~\ref{eq2a}, ~\ref{eq2b} and ~\ref{eq3} on these networks. 
+
+\newpage
+\singlespacing
+\bibliographystyle{asr}
+\bibliography{N:/Private/zotero-library}
+\end{multicols}
+\end{document}

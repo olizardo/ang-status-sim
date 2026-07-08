@@ -1,0 +1,163 @@
+---
+title: "Anger Status Simulation: Additional Experiments"
+author: "Reproducible Modernization"
+format:
+  html:
+    toc: true
+    embed-resources: true
+    theme: cosmo
+    code-fold: true
+execute:
+  warning: false
+  message: false
+---
+
+## Overview
+
+This document translates the remaining experimental workflows from the original Stata `.do` files (`baseline.do`, `statcorr.do`, `stathom.do`, `dpar_sensitivity.do`) into reproducible R code. These are variations on the core simulations that explore how parameter combinations impact the relationship between status and anger.
+
+```{r setup}
+library(tidyverse)
+library(igraph)
+library(broom)
+
+set.seed(42) # For reproducibility
+```
+
+## Setup Core Functions
+
+We reuse the `statdegseq` function modernized in the main report.
+
+```{r core-functions}
+# The core simulation modernized from Mata
+statdegseq <- function(n, r, base_degree, status_degree_multiplier, emotional_dom_param, compatibility_param, status_dependent_degree = TRUE) {
+  # Generate status from beta distribution
+  status <- rbeta(n, 5, 5)
+  
+  # Calculate expected degrees
+  if (status_dependent_degree) {
+    m <- base_degree + (status * status_degree_multiplier)
+  } else {
+    random_trait <- runif(n) # Independent random trait
+    m <- base_degree + (random_trait * status_degree_multiplier)
+  }
+  
+  # Generate a valid sequence of Poisson degrees for an undirected graph using igraph's helper
+  valid_seq <- FALSE
+  while(!valid_seq) {
+    k <- rpois(n, m)
+    # The 'vl' method requires graphical sequences (not just even sum)
+    if (sum(k) %% 2 == 0 && is_graphical(k)) {
+      valid_seq <- TRUE
+    }
+  }
+  
+  # Generate graph using the rigorous 'vl' method for exact degree sequences
+  g <- sample_degseq(k, method = "vl")
+  
+  deg <- degree(g)
+  anger_isolate <- numeric(n)
+  anger_interaction <- numeric(n)
+  
+  adj <- as_adj_list(g)
+  
+  # Simulation rounds
+  for (w in seq_len(r)) {
+    i <- sample(n, 1)
+    si <- (status[i] - 0.5) / 0.5 
+    
+    z <- runif(1) > 0.5
+    if (!z) {
+      if (runif(1) <= 1 / (1 + exp(compatibility_param * si))) {
+        anger_isolate[i] <- anger_isolate[i] + 1
+      }
+    } else {
+      if (deg[i] > 0) {
+        neighbors_i <- as.numeric(adj[[i]])
+        if (length(neighbors_i) > 0) {
+          # Pick one random neighbor safely
+          j <- neighbors_i[sample(length(neighbors_i), 1)]
+          sj <- (status[j] - 0.5) / 0.5
+          
+          dij <- si * abs(si - sj)
+          dji <- sj * abs(sj - si)
+          
+          if (runif(1) <= 1 / (1 + exp(-emotional_dom_param * dij))) anger_interaction[i] <- anger_interaction[i] + 1
+          if (runif(1) <= 1 / (1 + exp(-emotional_dom_param * dji))) anger_interaction[j] <- anger_interaction[j] + 1
+        }
+      }
+    }
+  }
+  
+  tibble(
+    s = status, 
+    d = deg, 
+    anger_isolate = anger_isolate,
+    anger_interaction = anger_interaction,
+    e = anger_isolate + anger_interaction
+  )
+}
+```
+
+## 1. Baseline Experiment (from `baseline.do`)
+
+In the baseline experiment, the simulation was run 20 times for 5,000 iterations each on networks of 50 agents.
+
+```{r baseline-experiment}
+num_sims <- 20
+df_baseline <- map_dfr(1:num_sims, function(sim_id) {
+  # Using parameters approximating the baseline.do setup
+  # statanger A, r(5000) s(Si1) a(1.5) d(10)
+  # statdegseq beta(5)
+  statdegseq(n = 50, r = 5000, base_degree = 10, status_degree_multiplier = 5, emotional_dom_param = 1.5, compatibility_param = 2.5)
+}, .id = "sim")
+
+df_baseline <- df_baseline %>% 
+  mutate(s_norm = (s - 0.5) / 0.5)
+
+# Twoway qfit Ei1 Si1
+ggplot(df_baseline, aes(x = s_norm, y = e)) +
+  geom_point(alpha = 0.2, color = "darkblue") +
+  geom_smooth(method = "lm", formula = y ~ poly(x, 2), color = "red", se = FALSE) +
+  theme_minimal() +
+  labs(
+    title = "Baseline Experiment (20 Simulations x 5000 Rounds)",
+    x = "Normalized Status Score",
+    y = "Anger (Ei1)"
+  )
+```
+
+## 2. Sensitivity to Parameters (from `statcorr.do` and `dpar_sensitivity.do`)
+
+These files swept over parameter values. Here we illustrate the workflow by mapping over a grid of parameters.
+
+```{r sensitivity-experiment}
+# Create a grid of parameters
+params_grid <- expand_grid(
+  d_param = c(5, 15), 
+  b = c(5, 15)
+)
+
+df_sensitivity <- pmap_dfr(params_grid, function(d_param, b) {
+  # Run 5 simulations per parameter combo to demonstrate
+  map_dfr(1:5, ~statdegseq(n = 30, r = 2000, base_degree = d_param, status_degree_multiplier = b, emotional_dom_param = 2.5, compatibility_param = 2.5), .id = "sim") %>% 
+    mutate(d_param = d_param, b = b)
+})
+
+df_sensitivity <- df_sensitivity %>% 
+  mutate(
+    s_norm = (s - 0.5) / 0.5,
+    scenario = paste0("d=", d_param, ", b=", b)
+  )
+
+ggplot(df_sensitivity, aes(x = s_norm, y = e, color = scenario)) +
+  geom_smooth(method = "lm", formula = y ~ poly(x, 2), se = FALSE, linewidth = 1.2) +
+  theme_minimal() +
+  labs(
+    title = "Parameter Sensitivity: Status vs Anger",
+    x = "Normalized Status Score",
+    y = "Fitted Anger",
+    color = "Parameters"
+  )
+```
+

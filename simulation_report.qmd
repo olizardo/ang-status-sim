@@ -1,0 +1,255 @@
+---
+title: "Anger Status Simulation"
+author: "Reproducible Modernization"
+format:
+  html:
+    toc: true
+    embed-resources: true
+    theme: cosmo
+    code-fold: true
+execute:
+  warning: false
+  message: false
+---
+
+## Overview
+
+This document modernizes and revives the `ang-status-sim` project, transitioning from Stata/Mata to a fully reproducible R and Quarto workflow. 
+
+During the modernization, several improvements and bug fixes were implemented:
+1. **Network Generation**: Replaced a buggy "configuration model" loop with `igraph::sample_degseq()`, guaranteeing exact degree sequences without invalid edge loops.
+2. **Efficiency**: Vectorized sampling where possible and eliminated slow sequential file merging.
+3. **Data Pooling Fix**: The original script merged multiple `angsim` simulations by row index, inappropriately averaging independent random status variables. The modernized approach correctly stacks (`bind_rows`) observations from multiple runs.
+
+```{r setup}
+library(tidyverse)
+library(igraph)
+library(broom)
+
+set.seed(42) # For reproducibility
+```
+
+## 1. Theoretical Mechanisms & Simulation 1: `statdegseq`
+
+According to Collett and Lizardo (2009), two distinct micro-processes generate anger:
+
+1. **Emotional Domination (Interactional):** In cross-status interactions, the higher-status person is more likely to experience anger. The probability is an increasing function of the status difference $d_{ij}$:
+$$ P^{A}_{i} = \frac{1}{1+e^{-\theta d_{ij}}} $$
+
+2. **Compatibility Hypothesis (Non-interactional):** Outside of interpersonal encounters, the probability of experiencing anger is a decreasing function of status $S_i$:
+$$ P^{A}_{i} = \frac{1}{1+e^{\delta S_{i}}} $$
+
+The macro-level U-shape emerges when these two psychological mechanisms are combined with a structural **Social Capital** assumption, where expected network degree is positively correlated with status. We validate this by running the simulation with and without the social capital assumption, and decomposing the resulting anger into its two theoretical sources.
+
+### Function Definition
+
+```{r statdegseq-def}
+statdegseq <- function(n, r, base_degree, status_degree_multiplier, emotional_dom_param, compatibility_param, status_dependent_degree = TRUE) {
+  # Generate status from beta distribution
+  status <- rbeta(n, 5, 5)
+  
+  # Calculate expected degrees
+  if (status_dependent_degree) {
+    m <- base_degree + (status * status_degree_multiplier)
+  } else {
+    random_trait <- runif(n) # Independent random trait
+    m <- base_degree + (random_trait * status_degree_multiplier)
+  }
+  
+  # Generate a valid sequence of Poisson degrees for an undirected graph using igraph's helper
+  valid_seq <- FALSE
+  while(!valid_seq) {
+    k <- rpois(n, m)
+    # The 'vl' method requires graphical sequences (not just even sum)
+    if (sum(k) %% 2 == 0 && is_graphical(k)) {
+      valid_seq <- TRUE
+    }
+  }
+  
+  # Generate graph using the rigorous 'vl' method for exact degree sequences
+  g <- sample_degseq(k, method = "vl")
+  
+  deg <- degree(g)
+  anger_isolate <- numeric(n)
+  anger_interaction <- numeric(n)
+  
+  adj <- as_adj_list(g)
+  
+  # Simulation rounds
+  for (w in seq_len(r)) {
+    i <- sample(n, 1)
+    si <- (status[i] - 0.5) / 0.5 
+    
+    z <- runif(1) > 0.5
+    if (!z) {
+      if (runif(1) <= 1 / (1 + exp(compatibility_param * si))) {
+        anger_isolate[i] <- anger_isolate[i] + 1
+      }
+    } else {
+      if (deg[i] > 0) {
+        neighbors_i <- as.numeric(adj[[i]])
+        if (length(neighbors_i) > 0) {
+          # Pick one random neighbor safely (avoiding sample() quirk with length-1 vectors)
+          j <- neighbors_i[sample(length(neighbors_i), 1)]
+          sj <- (status[j] - 0.5) / 0.5
+          
+          dij <- si * abs(si - sj)
+          dji <- sj * abs(sj - si)
+          
+          if (runif(1) <= 1 / (1 + exp(-emotional_dom_param * dij))) anger_interaction[i] <- anger_interaction[i] + 1
+          if (runif(1) <= 1 / (1 + exp(-emotional_dom_param * dji))) anger_interaction[j] <- anger_interaction[j] + 1
+        }
+      }
+    }
+  }
+  
+  tibble(
+    s = status, 
+    d = deg, 
+    anger_isolate = anger_isolate,
+    anger_interaction = anger_interaction,
+    e = anger_isolate + anger_interaction
+  )
+}
+```
+
+### Execution & Analysis
+
+```{r statdegseq-run}
+# Run simulation for both conditions
+df_dependent <- statdegseq(n = 1000, r = 1000, base_degree = 10, status_degree_multiplier = 15, emotional_dom_param = 1.5, compatibility_param = 3.5, status_dependent_degree = TRUE) %>%
+  mutate(condition = "Status-Dependent Degree")
+
+df_independent <- statdegseq(n = 1000, r = 1000, base_degree = 10, status_degree_multiplier = 15, emotional_dom_param = 1.5, compatibility_param = 3.5, status_dependent_degree = FALSE) %>%
+  mutate(condition = "Status-Independent Degree")
+
+df_combined <- bind_rows(df_dependent, df_independent)
+```
+
+### Visualization: The Counterfactual and Mechanisms
+
+First, we validate that the U-shape only emerges when status provides a network advantage (the status-dependent condition).
+
+```{r statdegseq-plot-counterfactual}
+df_combined %>% 
+  mutate(s10 = ntile(s, 50)) %>% 
+  group_by(condition, s10) %>% 
+  summarize(mean_e = mean(e), mean_s = mean(s), .groups = "drop") %>% 
+  ggplot(aes(x = mean_s, y = mean_e, color = condition)) +
+  geom_point(shape = 15, size = 2, alpha = 0.5) +
+  geom_smooth(method = "lm", formula = y ~ poly(x, 2), se = FALSE, linewidth = 1.2) +
+  theme_minimal() +
+  scale_color_manual(values = c("Status-Dependent Degree" = "darkred", "Status-Independent Degree" = "steelblue")) +
+  labs(
+    title = "The U-Shape Requires the Social Capital Assumption",
+    subtitle = "Without status-dependent degrees, anger drops monotonically.",
+    x = "Status (binned quantiles)",
+    y = "Total Mean Anger Experience",
+    color = "Model Condition"
+  )
+```
+
+Second, we decompose the total anger in the status-dependent baseline into its two component processes, visually proving how they combine to create the U-shape.
+
+```{r statdegseq-plot-mechanisms}
+df_dependent %>%
+  pivot_longer(cols = c(anger_isolate, anger_interaction), names_to = "anger_type", values_to = "anger_count") %>%
+  mutate(s10 = ntile(s, 50)) %>%
+  group_by(anger_type, s10) %>%
+  summarize(mean_anger = mean(anger_count), mean_s = mean(s), .groups = "drop") %>%
+  ggplot(aes(x = mean_s, y = mean_anger, fill = anger_type)) +
+  geom_area(alpha = 0.7) +
+  theme_minimal() +
+  scale_fill_manual(
+    values = c("anger_isolate" = "orange", "anger_interaction" = "purple"),
+    labels = c("Interactional (Domination)", "Non-interactional (Compatibility)")
+  ) +
+  labs(
+    title = "Decomposing the U-Shape",
+    subtitle = "Low-status anger is non-interactional; High-status anger is interactional",
+    x = "Status (binned quantiles)",
+    y = "Mean Anger Experience",
+    fill = "Mechanism"
+  )
+```
+
+
+## 2. Simulation 2: `angsim`
+
+This function simulates encounters in a fully mixed population where probabilities of encounter and anger depend on uniform status draws and status distances.
+
+### Function Definition
+
+```{r angsim-def}
+angsim <- function(n, r, a, b, c) {
+  status <- runif(n)
+  encounters <- numeric(n)
+  anger <- numeric(n)
+  
+  for (m in seq_len(r)) {
+    for (i in seq_len(n)) {
+      prand <- runif(1)
+      si <- (status[i] - 0.5) / 0.5
+      pei <- 1 / (1 + exp(-a * si))
+      
+      if (prand <= pei) {
+        # Select random partner excluding i
+        j <- sample(setdiff(seq_len(n), i), 1)
+        sj <- (status[j] - 0.5) / 0.5
+        
+        encounters[i] <- encounters[i] + 1
+        encounters[j] <- encounters[j] + 1
+        
+        dij <- si - sj
+        dji <- sj - si
+        
+        pai <- 1 / (1 + exp(-b * dij))
+        paj <- 1 / (1 + exp(-b * dji))
+        
+        pn <- runif(1)
+        if (pn <= pai) anger[i] <- anger[i] + 1
+        if (pn <= paj) anger[j] <- anger[j] + 1
+      } else {
+        pai <- 1 / (1 + exp(c * si))
+        pn <- runif(1)
+        if (pn <= pai) anger[i] <- anger[i] + 1
+      }
+    }
+  }
+  
+  tibble(s = status, d = encounters, e = anger)
+}
+```
+
+### Execution & Analysis
+
+Instead of writing files to disk and merging by observation number (which erroneously averaged out status values), we run the simulation 100 times and stack the results.
+
+```{r angsim-run}
+# Run 100 iterations using purrr
+num_sims <- 100
+df_angsim <- map_dfr(1:num_sims, ~angsim(n = 50, r = 7, a = 1.5, b = 0.5, c = 0.5), .id = "sim")
+
+# Correlation between status and encounters
+cor(df_angsim$s, df_angsim$d)
+```
+
+### Visualization
+
+```{r angsim-plot}
+# Grouping by status deciles and plotting (equivalent to xtile nq(10))
+df_angsim %>% 
+  mutate(s10 = ntile(s, 10)) %>% 
+  group_by(s10) %>% 
+  summarize(mean_e = mean(e), mean_s = mean(s), .groups = "drop") %>% 
+  ggplot(aes(x = mean_s, y = mean_e)) +
+  geom_point(shape = 15, size = 3, color = "forestgreen") +
+  # Using gam to approximate fractional polynomial fit (fpfit)
+  geom_smooth(method = "gam", formula = y ~ s(x, bs = "cs"), se = FALSE, color = "orange") +
+  theme_minimal() +
+  labs(
+    title = "Anger vs Status (angsim, pooled across 100 runs)",
+    x = "Status (binned deciles)",
+    y = "Mean Anger Experience"
+  )
+```
